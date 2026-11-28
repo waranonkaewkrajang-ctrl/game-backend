@@ -12,7 +12,7 @@ class SpinWheelHistory extends Model
     protected $fillable = [
         'user_id', 'prize_id', 'prize_label',
         'prize_type', 'prize_value', 'is_claimed',
-        'spin_type', 'multiplier', 'final_value',
+        'spin_type', 'multiplier', 'final_value', 'transaction_id',
     ];
 
     protected $casts = [
@@ -25,6 +25,11 @@ class SpinWheelHistory extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function transaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class);
     }
 
     public function prize(): BelongsTo

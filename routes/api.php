@@ -142,6 +142,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\TrackMemberActivity::cla
     Route::post('/spin-wheel/spin',   [\App\Http\Controllers\Api\SpinWheelController::class, 'spin']);
     Route::get('/spin-wheel/history', [\App\Http\Controllers\Api\SpinWheelController::class, 'history']);
     Route::get('/spin-wheel/recent-winners', [\App\Http\Controllers\Api\SpinWheelController::class, 'recentWinners']);
+    Route::get('/spin-wheel/missions',  [\App\Http\Controllers\Api\SpinWheelController::class, 'missions']);
+    Route::post('/spin-wheel/missions/{id}/claim', [\App\Http\Controllers\Api\SpinWheelController::class, 'claimMission'])->whereNumber('id')->middleware('throttle:30,1');
 
     // Promotions
     Route::get('/promotions',                        [PromotionController::class, 'index']);
@@ -564,6 +566,10 @@ Route::prefix('admin')->group(function () {
         Route::put('/spin-wheel/multipliers/{id}',     [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'updateMultiplier']);
         Route::delete('/spin-wheel/multipliers/{id}',  [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'destroyMultiplier']);
         Route::post('/spin-wheel/give-tickets',        [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'giveTickets']);
+        Route::get('/spin-wheel/missions',             [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'missions']);
+        Route::post('/spin-wheel/missions',            [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'storeMission']);
+        Route::put('/spin-wheel/missions/{id}',        [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'updateMission'])->whereNumber('id');
+        Route::delete('/spin-wheel/missions/{id}',     [\App\Http\Controllers\Admin\AdminSpinWheelController::class, 'destroyMission'])->whereNumber('id');
 
         // Game Management (Admin)
         Route::get('/games',                  [\App\Http\Controllers\Admin\AdminGameController::class, 'index']);

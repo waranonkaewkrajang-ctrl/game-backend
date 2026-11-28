@@ -268,6 +268,38 @@ public function addBonus(
     });
 }
 
+    /**
+     * เงินรางวัล (ไม่ใช่เงินฝาก) — เข้า balance ถอนได้ ไม่บวก total_deposit และไม่เข้า bonus_balance
+     * บันทึกเป็น transaction type 'bonus' (รายงานยอดโบนัสจ่ายออกนับรวม) พร้อม meta บอกที่มา
+     */
+    public function rewardCredit(User $user, float $amount, string $description, array $meta, string $prefix = 'RWD'): Transaction
+    {
+        $this->validateAmount($amount);
+
+        return DB::transaction(function () use ($user, $amount, $description, $meta, $prefix) {
+            $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->firstOrFail();
+
+            $balanceBefore = $wallet->balance;
+            $balanceAfter  = bcadd($balanceBefore, $amount, 2);
+
+            $wallet->update(['balance' => $balanceAfter]);
+
+            return Transaction::create([
+                'user_id'        => $user->id,
+                'reference_id'   => $this->generateReferenceId($prefix),
+                'type'           => 'bonus',
+                'direction'      => 'in',
+                'amount'         => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after'  => $balanceAfter,
+                'description'    => $description,
+                'meta'           => $meta,
+                'status'         => 'completed',
+                'processed_by'   => null,
+            ]);
+        });
+    }
+
     public function adjust(User $user, float $amount, string $description, int $adminId): Transaction
     {
         if ($amount == 0) {

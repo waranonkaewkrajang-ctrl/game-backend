@@ -104,6 +104,7 @@ Route::prefix('internal/admin')
         Route::get('/spin-wheel/prizes',     [AdminSpinWheelController::class, 'prizes']);
         Route::get('/spin-wheel/settings',   [AdminSpinWheelController::class, 'settings']);
         Route::get('/spin-wheel/multipliers', [AdminSpinWheelController::class, 'multipliers']);
+        Route::get('/spin-wheel/missions',    [AdminSpinWheelController::class, 'missions']);
         Route::get('/banners',               [BannerController::class, 'adminIndex']);
         Route::get('/popups',                [AdminPopupController::class, 'index']);
         Route::get('/activities',            [AdminActivityController::class, 'index']);
@@ -177,6 +178,9 @@ Route::prefix('internal/admin')
             Route::post('/spin-wheel/multipliers',        [AdminSpinWheelController::class, 'storeMultiplier']);
             Route::put('/spin-wheel/multipliers/{id}',    [AdminSpinWheelController::class, 'updateMultiplier'])->whereNumber('id');
             Route::delete('/spin-wheel/multipliers/{id}', [AdminSpinWheelController::class, 'destroyMultiplier'])->whereNumber('id');
+            Route::post('/spin-wheel/missions',           [AdminSpinWheelController::class, 'storeMission']);
+            Route::put('/spin-wheel/missions/{id}',       [AdminSpinWheelController::class, 'updateMission'])->whereNumber('id');
+            Route::delete('/spin-wheel/missions/{id}',    [AdminSpinWheelController::class, 'destroyMission'])->whereNumber('id');
             Route::post('/ranks/upload-image',            [AdminRankController::class, 'uploadImage']);
 
             // settings & staff

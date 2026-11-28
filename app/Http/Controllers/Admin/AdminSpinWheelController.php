@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Models\SpinMission;
 use App\Models\SpinWheelHistory;
 use App\Models\SpinWheelMultiplier;
 use App\Models\SpinWheelPrize;
@@ -24,7 +25,7 @@ class AdminSpinWheelController extends Controller
     {
         $data = $request->validate([
             'label'       => 'required|string|max:50',
-            'type'        => 'required|in:credit,bonus,free_spin,nothing,physical',
+            'type'        => 'required|in:credit,bonus,free_spin,points,nothing,physical',
             'value'       => 'required|numeric|min:0',
             'color'       => 'required|string|max:20',
             'icon'        => 'nullable|string|max:10',
@@ -48,7 +49,7 @@ class AdminSpinWheelController extends Controller
 
         $data = $request->validate([
             'label'       => 'sometimes|string|max:50',
-            'type'        => 'sometimes|in:credit,bonus,free_spin,nothing,physical',
+            'type'        => 'sometimes|in:credit,bonus,free_spin,points,nothing,physical',
             'value'       => 'sometimes|numeric|min:0',
             'color'       => 'sometimes|string|max:20',
             'icon'        => 'nullable|string|max:10',
@@ -210,6 +211,69 @@ class AdminSpinWheelController extends Controller
                 'prizes_count'   => SpinWheelPrize::where('is_active', true)->count(),
             ],
         ]);
+    }
+
+    // === ภารกิจรับตั๋ว (Missions) ===
+
+    private function missionRules(bool $partial): array
+    {
+        $req = $partial ? 'sometimes' : 'required';
+
+        return [
+            'title'          => "$req|string|max:80",
+            'description'    => 'nullable|string|max:200',
+            'type'           => "$req|in:" . implode(',', SpinMission::TYPES),
+            'target'         => 'nullable|numeric|min:0|max:100000000',
+            'reward_tickets' => "$req|integer|min:1|max:1000",
+            'period'         => "$req|in:" . implode(',', SpinMission::PERIODS),
+            'is_active'      => 'nullable|boolean',
+            'sort_order'     => 'nullable|integer',
+        ];
+    }
+
+    /** ภารกิจที่ไม่ใช่เช็คอินต้องมีเป้า > 0 (ไม่งั้นทุกคนกดรับได้ทันที) */
+    private function assertTarget(array $data, ?SpinMission $current = null): void
+    {
+        $type = $data['type'] ?? $current?->type;
+        $target = array_key_exists('target', $data) ? (float) $data['target'] : (float) ($current->target ?? 0);
+        if ($type !== 'checkin' && $target <= 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['target' => 'ภารกิจประเภทนี้ต้องกำหนดเป้าหมายมากกว่า 0']);
+        }
+    }
+
+    public function missions(): JsonResponse
+    {
+        $missions = SpinMission::withCount('claims')->orderBy('sort_order')->orderBy('id')->get();
+        return response()->json(['status' => 'success', 'data' => $missions]);
+    }
+
+    public function storeMission(Request $request): JsonResponse
+    {
+        $data = $request->validate($this->missionRules(false));
+        $this->assertTarget($data);
+        $data['target'] = $data['type'] === 'checkin' ? 0 : $data['target'];
+
+        $mission = SpinMission::create($data);
+        return response()->json(['status' => 'success', 'data' => $mission], 201);
+    }
+
+    public function updateMission(Request $request, int $id): JsonResponse
+    {
+        $mission = SpinMission::findOrFail($id);
+        $data = $request->validate($this->missionRules(true));
+        $this->assertTarget($data, $mission);
+        if (($data['type'] ?? $mission->type) === 'checkin') {
+            $data['target'] = 0;
+        }
+
+        $mission->update($data);
+        return response()->json(['status' => 'success', 'data' => $mission]);
+    }
+
+    public function destroyMission(int $id): JsonResponse
+    {
+        SpinMission::findOrFail($id)->delete();
+        return response()->json(['status' => 'success', 'message' => 'ลบภารกิจแล้ว']);
     }
 
     // === จัดการตั๋ว ===
