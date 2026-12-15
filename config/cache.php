@@ -100,8 +100,8 @@ return [
         'failover' => [
             'driver' => 'failover',
             'stores' => [
-                'database',
-                'array',
+                'redis',      // primary
+                'database',   // used automatically while Redis is unreachable
             ],
         ],
 

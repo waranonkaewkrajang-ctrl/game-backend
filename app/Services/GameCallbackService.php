@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\GameLog;
 use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class GameCallbackService
@@ -11,6 +13,17 @@ class GameCallbackService
     public function __construct(
         private WalletService $walletService,
     ) {}
+
+    /**
+     * The same callback arrived twice at the same moment: both passed the "already processed?" check, the second
+     * one then hit the unique index on game_logs.round_id and its whole transaction was rolled back (no money
+     * moved). Answer it the same way as the existing duplicate check does, instead of reporting an error.
+     */
+    private function isDuplicateRound(\Throwable $e): bool
+    {
+        return $e instanceof QueryException && ($e->errorInfo[1] ?? null) === 1062
+            && str_contains($e->getMessage(), 'round_id');
+    }
 
     public function getBalance(string $username): array
     {
@@ -66,6 +79,10 @@ try {
                 'balance' => (float) $transaction->balance_after,
             ];
         } catch (\Exception $e) {
+            if ($this->isDuplicateRound($e)) {
+                Log::warning('Duplicate bet callback (concurrent)', ['round_id' => $data['round_id'], 'txn_id' => $txnId]);
+                return ['status' => 'success', 'balance' => $this->walletService->getBalance($user), 'message' => 'DUPLICATE'];
+            }
             Log::error('Bet failed', [
                 'user'     => $data['username'],
                 'round_id' => $data['round_id'],
@@ -142,6 +159,10 @@ try {
                 'balance' => (float) $transaction->balance_after,
             ];
         } catch (\Exception $e) {
+            if ($this->isDuplicateRound($e)) {
+                Log::warning('Duplicate win callback (concurrent)', ['round_id' => $data['round_id']]);
+                return ['status' => 'success', 'balance' => $this->walletService->getBalance($user), 'message' => 'DUPLICATE'];
+            }
             Log::error('Win failed', [
                 'user'     => $data['username'],
                 'round_id' => $data['round_id'],
@@ -197,7 +218,8 @@ try {
             $base = $bet->round_id;
 
             // เคยคืนไปแล้ว → ข้าม (กันคืนซ้ำ)
-            if (GameLog::where('round_id', $base . '_cancel')->exists()) {
+            // the refund is written by walletService->win() as "{base}_cancel_win", so look for that name too
+            if (GameLog::whereIn('round_id', [$base . '_cancel', $base . '_cancel_win'])->exists()) {
                 Log::warning('Cancel ซ้ำ ข้าม', ['round_id' => $base]);
                 continue;
             }
@@ -231,6 +253,10 @@ try {
                     'balance'  => $tx->balance_after,
                 ]);
             } catch (\Exception $e) {
+                if ($this->isDuplicateRound($e)) {
+                    Log::warning('Cancel ซ้ำพร้อมกัน ข้าม', ['round_id' => $base]);
+                    continue;
+                }
                 Log::error('คืนเงินไม่สำเร็จ', ['round_id' => $base, 'error' => $e->getMessage()]);
                 return [
                     'status'  => 'error',
@@ -321,6 +347,9 @@ try {
             $seq   = ($lastAdjust ? 1 : 0) + GameLog::where('round_id', 'like', $logRoundId . '_adjust%')->count();
             $tag   = $logRoundId . '_adjust' . ($seq > 0 ? $seq : '');
 
+            // money move and its "adjust" record commit together: if the record cannot be written, no money moves
+            // (before: the money had already moved, the record failed and the provider was told "error")
+            $tx = DB::transaction(function () use ($diff, $user, $tag, $betLog, $data, $newAmount) {
             if ($diff > 0) {
                 // ยอดใหม่มากกว่าเดิม → หักเพิ่ม
                 $tx = $this->walletService->bet($user, $diff, $tag, $betLog->game_id, $betLog->provider, $data['raw'] ?? []);
@@ -342,6 +371,9 @@ try {
                 'balance_after'  => $tx->balance_after,
                 'raw_data'       => $data['raw'] ?? [],
             ]);
+
+            return $tx;
+            }, 3);
 
             Log::info('ปรับยอดเดิมพันจาก adjustBets', [
                 'user'     => $data['username'],

@@ -40,7 +40,7 @@ class WalletService
                 'status'         => 'completed',
                 'processed_by'   => $adminId,
             ]);
-        });
+        }, 3);
     }
 
     public function withdraw(User $user, float $amount, string $description = 'ถอนเงิน', array $meta = [], ?int $adminId = null): Transaction
@@ -75,7 +75,7 @@ class WalletService
                 'status'         => 'completed',
                 'processed_by'   => $adminId,
             ]);
-        });
+        }, 3);
     }
 
     public function bet(User $user, float $amount, string $roundId, string $gameId, string $provider, array $rawData = []): Transaction
@@ -124,7 +124,7 @@ class WalletService
                 'meta'           => ['round_id' => $roundId, 'game_id' => $gameId, 'provider' => $provider],
                 'status'         => 'completed',
             ]);
-        });
+        }, 3);
     }
 
     public function win(User $user, float $amount, string $roundId, string $gameId, string $provider, array $rawData = []): Transaction
@@ -169,7 +169,7 @@ class WalletService
                 'meta'           => ['round_id' => $roundId, 'game_id' => $gameId, 'provider' => $provider],
                 'status'         => 'completed',
             ]);
-        });
+        }, 3);
     }
 
     /**
@@ -265,8 +265,40 @@ public function addBonus(
             'status'         => 'completed',
             'processed_by'   => $adminId,
         ]);
-    });
+    }, 3);
 }
+
+    /**
+     * เงินรางวัล (ไม่ใช่เงินฝาก) — เข้า balance ถอนได้ ไม่บวก total_deposit และไม่เข้า bonus_balance
+     * บันทึกเป็น transaction type 'bonus' (รายงานยอดโบนัสจ่ายออกนับรวม) พร้อม meta บอกที่มา
+     */
+    public function rewardCredit(User $user, float $amount, string $description, array $meta, string $prefix = 'RWD'): Transaction
+    {
+        $this->validateAmount($amount);
+
+        return DB::transaction(function () use ($user, $amount, $description, $meta, $prefix) {
+            $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->firstOrFail();
+
+            $balanceBefore = $wallet->balance;
+            $balanceAfter  = bcadd($balanceBefore, $amount, 2);
+
+            $wallet->update(['balance' => $balanceAfter]);
+
+            return Transaction::create([
+                'user_id'        => $user->id,
+                'reference_id'   => $this->generateReferenceId($prefix),
+                'type'           => 'bonus',
+                'direction'      => 'in',
+                'amount'         => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after'  => $balanceAfter,
+                'description'    => $description,
+                'meta'           => $meta,
+                'status'         => 'completed',
+                'processed_by'   => null,
+            ]);
+        }, 3);
+    }
 
     public function adjust(User $user, float $amount, string $description, int $adminId): Transaction
     {
@@ -300,7 +332,7 @@ public function addBonus(
                 'status'         => 'completed',
                 'processed_by'   => $adminId,
             ]);
-        });
+        }, 3);
     }
 
     public function getBalance(User $user): float
