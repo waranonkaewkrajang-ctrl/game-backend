@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\User::observe(\App\Observers\MemberEventsObserver::class);
         \App\Models\Deposit::observe(\App\Observers\MoneyEventsObserver::class);
         \App\Models\Withdrawal::observe(\App\Observers\MoneyEventsObserver::class);
+        \App\Models\UnmatchedDeposit::observe(\App\Observers\MoneyEventsObserver::class); // finance.changed เท่านั้น
 
         // internal read-only admin API (unified admin) — one shared bucket for the service
         \Illuminate\Support\Facades\RateLimiter::for('internal-admin', fn () =>

@@ -21,6 +21,8 @@ final class DomainEvents
     public const DEPOSIT_APPROVED         = 'deposit.approved';
     public const WITHDRAWAL_APPROVED      = 'withdrawal.approved';
     public const WITHDRAWAL_REJECTED      = 'withdrawal.rejected';
+    /** สัญญาณให้หน้าหลังบ้านโหลดรายการ ฝาก/ถอน/ยอดค้าง ใหม่ — มีแค่ ชนิด + id + สถานะ (ไม่มียอดเงิน/ข้อมูลลูกค้า) */
+    public const FINANCE_CHANGED          = 'finance.changed';
 
     public static function iso($v): ?string
     {
@@ -58,6 +60,16 @@ final class DomainEvents
             'member_id'   => (int) $d->user_id,
             'amount'      => number_format((float) $d->amount, 2, '.', ''),
             'approved_at' => self::iso($d->approved_at ?? now()),
+        ];
+    }
+
+    /** @param 'deposit'|'withdrawal'|'unmatched' $kind */
+    public static function financeChanged(string $kind, $model): array
+    {
+        return [
+            'kind'   => $kind,
+            'id'     => (int) $model->id,
+            'status' => substr((string) $model->status, 0, 32),
         ];
     }
 

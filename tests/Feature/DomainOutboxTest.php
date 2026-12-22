@@ -152,6 +152,47 @@ class DomainOutboxTest extends TestCase
         $this->assertSame('200.00', json_decode($r[0]->payload, true)['amount']);
     }
 
+    public function test_finance_changed_signal_on_new_and_status_change_without_money_or_customer_data(): void
+    {
+        DB::table('domain_outbox_events')->delete();
+        $d = $this->deposit(500);                                   // new pending deposit
+        app(DepositService::class)->reject($d, 1, 'slip');          // rejected
+        $w = $this->withdrawal(100);                                // new pending withdrawal
+        app(WithdrawalService::class)->approve($w, 1);              // approved
+        $u = \App\Models\UnmatchedDeposit::create(['bank' => 'SCB', 'amount' => 300, 'status' => 'pending', 'tx_time' => now()]);
+        $u->update(['note' => 'just a note']);                      // no status change → no signal
+        $u->update(['status' => 'rejected']);
+
+        $sig = $this->events('finance.changed')->map(fn ($e) => json_decode($e->payload, true))->all();
+        $this->assertSame([
+            ['kind' => 'deposit', 'id' => $d->id, 'status' => 'pending'],
+            ['kind' => 'deposit', 'id' => $d->id, 'status' => 'rejected'],
+            ['kind' => 'withdrawal', 'id' => $w->id, 'status' => 'pending'],
+            ['kind' => 'withdrawal', 'id' => $w->id, 'status' => 'approved'],
+            ['kind' => 'unmatched', 'id' => $u->id, 'status' => 'pending'],
+            ['kind' => 'unmatched', 'id' => $u->id, 'status' => 'rejected'],
+        ], $sig);
+        $e = $this->events('finance.changed')->first();
+        $this->assertSame('finance', $e->aggregate_type);
+        $this->assertSame("deposit-{$d->id}", $e->aggregate_id);
+        // the CRM events are unchanged: one withdrawal.approved, no deposit.approved for a rejected deposit
+        $this->assertCount(1, $this->events('withdrawal.approved'));
+        $this->assertCount(0, $this->events('deposit.approved'));
+    }
+
+    public function test_finance_signal_rolls_back_with_the_operation(): void
+    {
+        DB::table('domain_outbox_events')->delete();
+        try {
+            DB::transaction(function () {
+                $this->withdrawal(50);
+                throw new \RuntimeException('boom');
+            });
+        } catch (\RuntimeException) {
+        }
+        $this->assertCount(0, $this->events('finance.changed'));
+    }
+
     public function test_status_and_consent_changes(): void
     {
         $this->user->refresh()->update(['status' => 'banned']);
@@ -291,7 +332,10 @@ class DomainOutboxTest extends TestCase
             ->update(['status' => 'failed', 'next_attempt_at' => now()->addMinutes(5)]);
 
         $claimed = collect(app(OutboxDispatcher::class)->claim(10));
-        $this->assertSame([(string) $other->id], $claimed->pluck('aggregate_id')->all()); // crm_user's deposit waits
+        $members = $claimed->where('aggregate_type', 'member');
+        $this->assertSame([(string) $other->id], $members->pluck('aggregate_id')->values()->all()); // crm_user's deposit waits
+        // finance.changed signals have their own aggregate (deposit-<id>) → never held back by a member's failing event
+        $this->assertSame(['finance'], $claimed->pluck('aggregate_type')->diff(['member'])->unique()->values()->all());
     }
 
     public function test_backoff_grows_and_is_capped(): void
